@@ -129,6 +129,26 @@ if [[ "$(cat "$OCCT_DIR/VERSION" 2>/dev/null)" != "$OCCT_VERSION" ]]; then
   fi
 fi
 
+# PDF-Betrachter für Handys (PDF.js von Mozilla, Apache-2.0) – ca. 5 MB
+PDFJS_VERSION="4.10.38"
+PDFJS_DIR="$INSTALL_DIR/frontend/vendor/pdfjs"
+if [[ "$(cat "$PDFJS_DIR/VERSION" 2>/dev/null)" != "$PDFJS_VERSION" ]]; then
+  step "PDF-Betrachter laden …"
+  TMPD="$(mktemp -d)"
+  if curl -fsSL "https://registry.npmjs.org/pdfjs-dist/-/pdfjs-dist-${PDFJS_VERSION}.tgz" | tar -xz -C "$TMPD" \
+    && [[ -f "$TMPD/package/build/pdf.min.mjs" ]]; then
+    rm -rf "$PDFJS_DIR" && mkdir -p "$PDFJS_DIR"
+    cp "$TMPD/package/build/pdf.min.mjs" "$TMPD/package/build/pdf.worker.min.mjs" "$PDFJS_DIR/"
+    cp -r "$TMPD/package/cmaps" "$TMPD/package/standard_fonts" "$PDFJS_DIR/"
+    cp "$TMPD/package/LICENSE" "$PDFJS_DIR/LICENSE" 2>/dev/null || true
+    echo "$PDFJS_VERSION" > "$PDFJS_DIR/VERSION"
+    ok "PDF-Vorschau fürs Handy bereit"
+  else
+    echo "  ${C_DIM}Hinweis: Download fehlgeschlagen – PDFs auf dem Handy erst nach „filehelper update“.${C_OFF}"
+  fi
+  rm -rf "$TMPD"
+fi
+
 # ---------------------------------------------------------------------------
 if [[ ! -f "$ENV_FILE" ]]; then
   step "Konfiguration anlegen …"

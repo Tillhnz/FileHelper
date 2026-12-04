@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import mimetypes
 import os
 import re
 import secrets
@@ -21,6 +22,9 @@ from starlette.staticfiles import StaticFiles
 
 from . import fsops, store, thumbs, updatewatch
 from .fsops import FsError
+
+# .mjs (PDF.js) muss als JavaScript ausgeliefert werden – ältere Python-Versionen kennen die Endung nicht
+mimetypes.add_type("text/javascript", ".mjs")
 
 BASE = Path(__file__).resolve().parent.parent
 FRONTEND = BASE / "frontend"
@@ -799,7 +803,8 @@ def _vkey(v: str) -> tuple:
 
 async def system(request: Request):
     u = need_user(request)
-    info = {"version": VERSION, "root": fsops.ROOT, "thumbs": {**thumbs.status(), "step": (FRONTEND / "vendor/occt/occt-import-js.wasm").exists()},
+    info = {"version": VERSION, "root": fsops.ROOT, "thumbs": {**thumbs.status(), "step": (FRONTEND / "vendor/occt/occt-import-js.wasm").exists(),
+                                                                            "pdfjs": (FRONTEND / "vendor/pdfjs/pdf.min.mjs").exists()},
             "admin": u.admin}
     if u.admin:
         st = await asyncio.to_thread(updatewatch.check, q(request, "check") == "1")

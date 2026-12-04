@@ -6,6 +6,7 @@ Deine Dateien von der NAS – mit einer schicken Oberfläche im Browser und auf 
 
 - **Alle Freigaben auf einen Blick** – jeder Ordner, der im Container unter `/mnt` eingebunden ist (z. B. NAS-Freigaben per NFS oder SMB), erscheint als eigene Freigabe mit freiem Speicherplatz
 - **Ansehen ohne Herunterladen** – Fotos (auch iPhone-HEIC und Kamera-RAW wie Fujifilm `.RAF`), Videos mit Vorspulen, Musik, PDFs und Textdateien; durchblättern mit Pfeiltasten oder Wischen
+- **PDFs überall** – am Rechner mit dem eingebauten PDF-Betrachter des Browsers, auf Handy und Tablet mit [PDF.js](https://mozilla.github.io/pdf.js/) (Apache-2.0; Chrome auf Android kann PDFs nicht in einer Seite zeigen): Seiten laden erst beim Hinscrollen, große Dateien werden stückweise geladen, Zoom per Knopf oder zwei Fingern
 - **3D-Modelle ansehen** – STL, STEP/STP, IGES und OBJ direkt im Browser drehen, zoomen und verschieben (auch per Touch), mit Maßen in mm, Druckbett-Raster und Ansichten Iso/Vorne/Seite/Oben; STEP-Farben werden übernommen. STEP/IGES liest der CAD-Kern OpenCascade ([occt-import-js](https://github.com/kovacsv/occt-import-js), LGPL-2.1), der beim Installieren geladen wird
 - **Vorschau neben der Liste** – auf großen Bildschirmen (ab ca. 1180 px Breite) öffnen Fotos, Videos, PDFs, Texte und 3D-Modelle rechts neben den Dateien; Breite per Ziehen anpassbar, Pfeiltasten blättern, Vollbild per Knopf, umschaltbar im „⋯“-Menü
 - **Vorschaubilder** für Fotos und Videos, Kachel- und Foto-Ansicht (Ordner voller Bilder öffnen automatisch als Kacheln)

@@ -796,3 +796,19 @@ body.has-uploads #toasts { bottom: calc(20px + var(--up-h, 120px)); }
 }
 .plain-list { margin: 0; padding-left: 20px; color: var(--text-2); }
 .plain-list li { margin: 3px 0; }
+
+/* ---------- PDF-Betrachter (PDF.js, Handy) ---------- */
+.pdfv { position: absolute; inset: 0; background: #2a2f37; }
+.pdfv-scroll { position: absolute; inset: 0; overflow: auto; -webkit-overflow-scrolling: touch; touch-action: pan-x pan-y; }
+.pdfv-pages { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: calc(64px + env(safe-area-inset-top, 0px)) 8px 90px; width: max-content; min-width: 100%; box-sizing: border-box; }
+.pdfv-pagebox { position: relative; background: #fff; box-shadow: 0 2px 10px rgba(0,0,0,.35); flex: none; }
+.pdfv-pagebox.error { background: repeating-linear-gradient(45deg, #fff, #fff 10px, #f3f3f3 10px, #f3f3f3 20px); }
+.pdfv-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.pdfv-status { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+  color: rgba(255,255,255,.75); text-align: center; padding: 20px; pointer-events: none; }
+.pdfv-status.error { color: #ff8a8a; }
+.pdfv-tools { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(14px + env(safe-area-inset-bottom, 0px)); display: flex; align-items: center; gap: 6px;
+  padding: 6px; border-radius: 14px; background: rgba(10,13,18,.78); backdrop-filter: blur(8px); color: #fff; }
+.pdfv-tools .btn { background: transparent; border-color: transparent; color: #fff; }
+.pdfv-tools .btn:hover { background: rgba(255,255,255,.12); }
+.pdfv-page { padding: 0 8px; font-size: 13px; font-variant-numeric: tabular-nums; color: rgba(255,255,255,.8); white-space: nowrap; }

@@ -110,7 +110,7 @@ export function openViewer({ ctx, items, index = 0, onChange, host = null, onSho
 
   // Wischen auf dem Handy
   let sx = 0, sy = 0, st = 0;
-  stage.addEventListener("touchstart", (e) => { if (e.touches.length !== 1 || e.target.closest(".m3d")) { sx = null; return; } sx = e.touches[0].clientX; sy = e.touches[0].clientY; st = Date.now(); }, { passive: true });
+  stage.addEventListener("touchstart", (e) => { if (e.touches.length !== 1 || e.target.closest(".m3d, .pdfv")) { sx = null; return; } sx = e.touches[0].clientX; sy = e.touches[0].clientY; st = Date.now(); }, { passive: true });
   stage.addEventListener("touchend", (e) => {
     if (sx === null || stage.classList.contains("zoomed") || (window.visualViewport && window.visualViewport.scale > 1.05)) return;
     const t = e.changedTouches[0], dx = t.clientX - sx, dy = t.clientY - sy;
@@ -168,7 +168,12 @@ export function openViewer({ ctx, items, index = 0, onChange, host = null, onSho
         import("../model3d.js").then(({ openModel }) => { if (cur() === item) model3d = openModel(stage, { url: src, ext, size: item.size }); });
       }
     } else if (item.kind === "pdf") {
-      stage.append(h("iframe", { src, title: item.name }));
+      // Handys (z. B. Chrome auf Android) zeigen PDFs nicht in einer Seite → eigener Betrachter (PDF.js)
+      import("../pdfview.js").then(({ needsPdfJs, openPdf }) => {
+        if (cur() !== item) return;
+        if (needsPdfJs()) model3d = openPdf(stage, { url: src, size: item.size });
+        else stage.append(h("iframe", { src, title: item.name }));
+      });
     } else if (item.kind === "text" || (item.size < 64 * 1024 && ["", "conf", "service"].includes(ext))) {
       showText(item, src);
     } else {

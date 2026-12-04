@@ -51,6 +51,13 @@ function single(info) {
   else if (info.kind === "image" && (!info.convert || info.thumb)) preview = h("img", { class: "preview", src: info.convert ? thumbHref("", 2048) : fileHref(""), alt: info.name });
   else if (info.kind === "video") preview = h("video", { src: fileHref(""), controls: true, playsinline: true, preload: "metadata" });
   else if (info.kind === "audio") preview = h("audio", { src: fileHref(""), controls: true, style: { width: "min(420px, 90vw)" } });
+  else if (info.kind === "pdf") {
+    preview = h("div", { class: "public-model" });
+    import("./pdfview.js").then(({ needsPdfJs, openPdf }) => {
+      if (needsPdfJs()) openPdf(preview, { url: fileHref(""), size: info.size });
+      else preview.append(h("iframe", { src: fileHref(""), title: info.name, style: { width: "100%", height: "100%", border: "0", background: "#fff" } }));
+    });
+  }
   else if (info.kind === "model" && MODEL_EXTS.has(extOf(info.name)) && info.size < 400 * 1024 * 1024) {
     preview = h("div", { class: "public-model" });
     setTimeout(() => openModel(preview, { url: fileHref(""), ext: extOf(info.name), size: info.size }), 0);
