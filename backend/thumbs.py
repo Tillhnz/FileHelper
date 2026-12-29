@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import threading
 import time
+import zipfile
 from pathlib import Path
 
 from . import store
@@ -36,6 +37,10 @@ if HAVE_PIL:
 
 RAW = {"raf", "cr2", "cr3", "nef", "arw", "dng", "orf", "rw2"}
 SIZES = (256, 512, 1024, 2048)
+# Diese 3D-Dateien sind ZIP-Archive mit fertigem Vorschaubild (Slicer bzw. SolidCraft legen es hinein)
+MODEL_ZIP = {"3mf", "sc", "solidcraft", "scprt", "scasm"}
+MODEL_PREVIEWS = ("cache/thumbnail.png", "metadata/plate_1.png", "auxiliaries/.thumbnails/thumbnail_3mf.png", "metadata/thumbnail.png")
+MAX_PREVIEW = 20 * 1024 * 1024
 
 
 def supported(name: str) -> bool:
@@ -43,6 +48,8 @@ def supported(name: str) -> bool:
     k = kind_of(name)
     if k == "video":
         return bool(FFMPEG)
+    if k == "model":
+        return HAVE_PIL
     if k != "image" or not HAVE_PIL or e in ("svg", "ico"):
         return False
     if e in ("heic", "heif"):
@@ -81,9 +88,53 @@ def _embedded_jpeg(path: str) -> bytes | None:
     return blob[best:] if best is not None and best_px >= 320 * 240 else None  # Rest hinter dem JPEG stört Pillow nicht
 
 
+def _zip_preview(path: str) -> bytes | None:
+    try:
+        with zipfile.ZipFile(path) as z:
+            names = {i.filename.lower().lstrip("/"): i for i in z.infolist()}
+            for want in MODEL_PREVIEWS:
+                info = names.get(want)
+                if info and 0 < info.file_size <= MAX_PREVIEW:
+                    return z.read(info)
+    except (zipfile.BadZipFile, NotImplementedError, RuntimeError):
+        pass
+    return None
+
+
+def _snapshot_file(path: str) -> Path:
+    st = os.stat(path)
+    key = hashlib.sha1(f"snap\0{path}\0{st.st_mtime_ns}\0{st.st_size}".encode()).hexdigest()
+    return CACHE / key[:2] / f"{key}.webp"
+
+
+def save_snapshot(path: str, data: bytes) -> None:
+    """Vom Browser gezeichnetes Bild eines 3D-Modells (STL, STEP …) – wird neu kodiert, nie roh gespeichert."""
+    out = io.BytesIO()
+    try:
+        img = Image.open(io.BytesIO(data), formats=("PNG", "WEBP", "JPEG"))
+        if img.width > 2048 or img.height > 2048:
+            raise ValueError("Bild zu groß")
+        img.convert("RGB").save(out, "WEBP", quality=88)
+    except OSError as e:  # Pillow meldet kaputte Bilder als OSError
+        raise ValueError("Ungültiges Bild") from e
+    target = _snapshot_file(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_suffix(".tmp")
+    tmp.write_bytes(out.getvalue())
+    os.replace(tmp, target)
+
+
 def _render_image(path: str, size: int) -> bytes:
     e = ext_of(path)
-    if e in RAW:
+    if kind_of(path) == "model":
+        data = _zip_preview(path) if e in MODEL_ZIP else None
+        if data is None:
+            snap = _snapshot_file(path)
+            if not snap.exists():
+                raise ValueError("Noch kein Vorschaubild")
+            data = snap.read_bytes()
+        img = Image.open(io.BytesIO(data), formats=("PNG", "WEBP", "JPEG"))
+    elif e in RAW:
         data = _embedded_jpeg(path)
         if not data:
             raise ValueError("Kein Vorschaubild in der RAW-Datei")

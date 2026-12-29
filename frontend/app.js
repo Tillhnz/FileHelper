@@ -5,6 +5,7 @@ import { h, icon, clear, api, state, toast, errorToast, field, input, loader, me
 import { renderHome, renderFavorites } from "./js/views/home.js";
 import { renderBrowser } from "./js/views/browser.js";
 import { renderLinks } from "./js/views/links.js";
+import { renderLibrary } from "./js/views/library.js";
 import { renderSettings } from "./js/views/settings.js";
 import { startUpload } from "./js/upload.js";
 
@@ -91,6 +92,7 @@ function buildShell() {
     h("a", { class: "brand", href: "#/" }, h("div", { class: "brand-mark" }, icon("folder")), h("div", null, "FileHelper", h("small", null, "Deine Dateien"))),
     h("nav", { class: "nav" },
       navLink("#/", "home", "Start"),
+      navLink("#/3d", "box", "3D-Bibliothek"),
       navLink("#/fav", "star", "Favoriten"),
       navLink("#/links", "link", "Geteilte Links"),
       navLink("#/settings", "settings", "Einstellungen")),
@@ -112,6 +114,7 @@ function buildShell() {
     h("a", { href: "#/", "data-href": "#/" }, icon("home"), "Start"),
     h("a", { href: "#/fav", "data-href": "#/fav" }, icon("star"), "Favoriten"),
     h("a", { href: "#", class: "plus", onclick: (e) => { e.preventDefault(); quickUpload(); } }, icon("upload"), "Hochladen"),
+    h("a", { href: "#/3d", "data-href": "#/3d" }, icon("box"), "3D"),
     h("a", { href: "#/links", "data-href": "#/links" }, icon("link"), "Links"),
     h("a", { href: "#/settings", "data-href": "#/settings" }, icon("settings"), "Mehr"));
 
@@ -190,6 +193,7 @@ async function route() {
       const path = parts.slice(2).map(decodeURIComponent).join("/");
       await renderBrowser({ page: p, el, share, path, refreshShares, open: params.get("open") });
     } else if (parts[0] === "fav") await renderFavorites({ page: p, el });
+    else if (parts[0] === "3d") await renderLibrary({ page: p, el });
     else if (parts[0] === "links") await renderLinks({ page: p, el });
     else if (parts[0] === "settings") await renderSettings({ page: p, el, refreshShares, logout, setTheme, currentTheme });
     else await renderHome({ page: p, el, refreshShares });

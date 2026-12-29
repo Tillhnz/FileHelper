@@ -7,7 +7,8 @@ Deine Dateien von der NAS – mit einer schicken Oberfläche im Browser und auf 
 - **Alle Freigaben auf einen Blick** – jeder Ordner, der im Container unter `/mnt` eingebunden ist (z. B. NAS-Freigaben per NFS oder SMB), erscheint als eigene Freigabe mit freiem Speicherplatz
 - **Ansehen ohne Herunterladen** – Fotos (auch iPhone-HEIC und Kamera-RAW wie Fujifilm `.RAF`), Videos mit Vorspulen, Musik, PDFs und Textdateien; durchblättern mit Pfeiltasten oder Wischen
 - **PDFs überall** – am Rechner mit dem eingebauten PDF-Betrachter des Browsers, auf Handy und Tablet mit [PDF.js](https://mozilla.github.io/pdf.js/) (Apache-2.0; Chrome auf Android kann PDFs nicht in einer Seite zeigen): Seiten laden erst beim Hinscrollen, große Dateien werden stückweise geladen, Zoom per Knopf oder zwei Fingern
-- **3D-Modelle ansehen** – STL, STEP/STP, IGES und OBJ direkt im Browser drehen, zoomen und verschieben (auch per Touch), mit Maßen in mm, Druckbett-Raster und Ansichten Iso/Vorne/Seite/Oben; STEP-Farben werden übernommen. STEP/IGES liest der CAD-Kern OpenCascade ([occt-import-js](https://github.com/kovacsv/occt-import-js), LGPL-2.1), der beim Installieren geladen wird
+- **3D-Modelle ansehen** – STL, 3MF, STEP/STP, IGES und OBJ direkt im Browser drehen, zoomen und verschieben (auch per Touch), mit Maßen in mm, Druckbett-Raster und Ansichten Iso/Vorne/Seite/Oben; STEP-Farben werden übernommen. STEP/IGES liest der CAD-Kern OpenCascade ([occt-import-js](https://github.com/kovacsv/occt-import-js), LGPL-2.1), der beim Installieren geladen wird
+- **3D-Bibliothek** – sammelt alle 3D-Modelle (STL, 3MF, STEP, IGES, OBJ, SolidCraft, Fusion) aus allen Freigaben als Karten mit Vorschaubild, Suche und Filtern; gleichnamige Formate eines Modells stehen auf einer Karte. Ein Mac lässt sich verbinden und liefert neue Modelle alle 5 Minuten von selbst ab
 - **Vorschau neben der Liste** – auf großen Bildschirmen (ab ca. 1180 px Breite) öffnen Fotos, Videos, PDFs, Texte und 3D-Modelle rechts neben den Dateien; Breite per Ziehen anpassbar, Pfeiltasten blättern, Vollbild per Knopf, umschaltbar im „⋯“-Menü
 - **Vorschaubilder** für Fotos und Videos, Kachel- und Foto-Ansicht (Ordner voller Bilder öffnen automatisch als Kacheln)
 - **Herunterladen** – einzelne Dateien direkt, mehrere Dateien oder ganze Ordner als ZIP (wird beim Herunterladen erzeugt, ohne Zwischendatei)
@@ -74,6 +75,19 @@ pct reboot <CTID>
 - **SMB:** Die Freigabe in der Proxmox Zentrale mit „Für Container beschreibbar machen“ verbinden (setzt `uid=100000,gid=100000`).
 
 Ist eine Freigabe nur lesbar, zeigt FileHelper „nur lesen“ an und sperrt Hochladen, Umbenennen und Löschen. Soll eine Freigabe bewusst nur lesbar sein, beim Teilen „Nur lesen“ wählen.
+
+## 3D-Bibliothek und Mac verbinden
+
+Die Bibliothek durchsucht alle sichtbaren Freigaben (alle 6 Stunden und per Knopf) und liest dabei nur. Damit auch Modelle vom Mac erscheinen:
+
+1. *Einstellungen → 3D-Bibliothek*: beschreibbaren **Zielordner** auf der NAS wählen
+2. **Mac verbinden** – den angezeigten Befehl im Terminal ausführen und den Schlüssel einfügen
+
+Der Mac kopiert danach alle 5 Minuten neue und geänderte 3D-Modelle aus dem Benutzerordner nach `<Zielordner>/<Name des Macs>/…`. Originale werden nur gelesen; was auf dem Mac gelöscht wird, bleibt in der Bibliothek. „In SolidCraft öffnen“ öffnet auf diesem Mac das Original, auf anderen Geräten wird die Datei heruntergeladen. Der Schlüssel liegt im Schlüsselbund und darf nur Modelle abliefern.
+
+- Ordner auslassen: je Zeile einen Pfad ab Benutzerordner in `~/Library/Application Support/FileHelper/ausschluss.txt`
+- Protokoll: `~/Library/Application Support/FileHelper/abgleich.log`
+- Entfernen: `zsh ~/Library/Application\ Support/FileHelper/filehelper-sync.sh uninstall`
 
 ## Von unterwegs und mit eigener Domain
 

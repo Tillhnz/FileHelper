@@ -218,6 +218,7 @@ export function fileIcon(item, { size } = {}) {
 export function canThumb(item) {
   if (item.dir) return false;
   if (item.kind === "image") return !["svg", "ico"].includes(extOf(item.name)) && (item.size || 0) < 400 * 1024 * 1024;
+  if (item.kind === "model") return ["3mf", "sc", "solidcraft", "scprt", "scasm"].includes(extOf(item.name));
   return item.kind === "video" && state.features?.ffmpeg;
 }
 

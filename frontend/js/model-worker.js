@@ -1,6 +1,6 @@
 // ===========================================================================
 // 3D-Modelle einlesen (läuft im Hintergrund, damit die Seite flüssig bleibt)
-//   STL (binär + ASCII), OBJ: eigener Leser
+//   STL (binär + ASCII), OBJ, 3MF: eigener Leser
 //   STEP/STP, IGES: OpenCascade (occt-import-js, WebAssembly) – wird beim Installieren geladen
 // Ergebnis: { meshes: [{ positions: Float32Array, normals: Float32Array|null, indices: Uint32Array|null, color: [r,g,b]|null }], triangles }
 // ===========================================================================
@@ -64,6 +64,91 @@ function parseObj(buf) {
   return [{ positions: new Float32Array(pos), normals: null, indices: null, color: null }];
 }
 
+// ---------- 3MF: ZIP mit XML darin ----------
+const MAX_XML = 400 * 1024 * 1024;
+async function unzipModels(buf) {
+  const dv = new DataView(buf), out = new Map();
+  let end = buf.byteLength - 22;
+  while (end >= 0 && dv.getUint32(end, true) !== 0x06054b50) end--;
+  if (end < 0) throw new Error("Das ist keine gültige 3MF-Datei.");
+  let total = 0;
+  for (let i = 0, o = dv.getUint32(end + 16, true), n = dv.getUint16(end + 10, true); i < n; i++) {
+    const method = dv.getUint16(o + 10, true), csize = dv.getUint32(o + 20, true), usize = dv.getUint32(o + 24, true);
+    const nl = dv.getUint16(o + 28, true), xl = dv.getUint16(o + 30, true), cl = dv.getUint16(o + 32, true), local = dv.getUint32(o + 42, true);
+    const name = new TextDecoder().decode(new Uint8Array(buf, o + 46, nl)).replace(/^\//, "");
+    o += 46 + nl + xl + cl;
+    if (!/\.model$/i.test(name)) continue;
+    total += usize;
+    if (total > MAX_XML) throw new Error("Das Modell ist zu groß für die Vorschau im Browser.");
+    const data = new Uint8Array(buf, local + 30 + dv.getUint16(local + 26, true) + dv.getUint16(local + 28, true), csize);
+    if (method === 0) out.set(name, new TextDecoder().decode(data));
+    else if (method === 8) out.set(name, await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).text());
+    else throw new Error("Unbekannte Komprimierung in der 3MF-Datei.");
+  }
+  return out;
+}
+
+const attr = (s, name) => { const m = s.match(new RegExp(`(?:^|\\s)${name}="([^"]*)"`)); return m ? m[1] : null; };
+const hexColor = (c) => (/^#[0-9a-f]{6}/i.test(c || "") ? [1, 3, 5].map(i => parseInt(c.substr(i, 2), 16) / 255) : null);
+const IDENT = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0];
+const matrix = (s) => { const m = (s || "").trim().split(/\s+/).map(Number); return m.length === 12 && m.every(isFinite) ? m : IDENT; };
+// a zuerst, dann b (3MF rechnet mit Zeilenvektoren)
+const chain = (a, b) => { const o = []; for (let r = 0; r < 4; r++) for (let c = 0; c < 3; c++) o.push(a[r * 3] * b[c] + a[r * 3 + 1] * b[3 + c] + a[r * 3 + 2] * b[6 + c] + (r === 3 ? b[9 + c] : 0)); return o; };
+
+async function parse3mf(buf) {
+  const files = await unzipModels(buf);
+  const rootName = [...files.keys()].find(n => /^3d\/3dmodel\.model$/i.test(n)) || files.keys().next().value;
+  if (!rootName) throw new Error("In der 3MF-Datei ist kein Modell.");
+  const UNIT = { micron: 0.001, millimeter: 1, centimeter: 10, inch: 25.4, foot: 304.8, meter: 1000 };
+  const parsed = new Map();
+  const load = (name) => {
+    if (parsed.has(name)) return parsed.get(name);
+    const xml = files.get(name) || "";
+    const colors = new Map(), objects = new Map();
+    for (const g of xml.matchAll(/<(?:\w+:)?(basematerials|colorgroup)\b([^>]*)>([\s\S]*?)<\/(?:\w+:)?\1>/g)) {
+      colors.set(attr(g[2], "id"), [...g[3].matchAll(/(?:displaycolor|\scolor)="([^"]*)"/g)].map(c => hexColor(c[1])));
+    }
+    for (const ob of xml.matchAll(/<object\b([^>]*)>([\s\S]*?)<\/object>/g)) {
+      const body = ob[2], pid = attr(ob[1], "pid"), pindex = Number(attr(ob[1], "pindex") || 0);
+      const verts = [], tris = [], cols = [];
+      for (const v of body.matchAll(/<vertex\b([^>]*)>/g)) verts.push(+attr(v[1], "x"), +attr(v[1], "y"), +attr(v[1], "z"));
+      for (const t of body.matchAll(/<triangle\b([^>]*)>/g)) {
+        tris.push(+attr(t[1], "v1"), +attr(t[1], "v2"), +attr(t[1], "v3"));
+        const tp = attr(t[1], "pid") || pid, p1 = attr(t[1], "p1");
+        cols.push(colors.get(tp)?.[p1 === null ? pindex : +p1] || null);
+      }
+      const parts = [...body.matchAll(/<component\b([^>]*)>/g)].map(c => ({ id: attr(c[1], "objectid"), path: attr(c[1], "(?:\\w+:)?path"), m: matrix(attr(c[1], "transform")) }));
+      objects.set(attr(ob[1], "id"), { verts, tris, cols, parts });
+    }
+    const res = { objects, xml, unit: UNIT[attr((xml.match(/<model\b([^>]*)>/) || ["", ""])[1], "unit")] || 1 };
+    parsed.set(name, res);
+    return res;
+  };
+  const meshes = [];
+  const add = (file, id, m, depth) => {
+    const ob = load(file).objects.get(id);
+    if (!ob || depth > 8) return;
+    if (ob.tris.length) {
+      const pos = new Float32Array(ob.tris.length * 3), colored = ob.cols.some(Boolean), col = colored ? new Float32Array(pos.length) : null;
+      ob.tris.forEach((vi, k) => {
+        const x = ob.verts[vi * 3], y = ob.verts[vi * 3 + 1], z = ob.verts[vi * 3 + 2];
+        for (let c = 0; c < 3; c++) pos[k * 3 + c] = x * m[c] + y * m[3 + c] + z * m[6 + c] + m[9 + c];
+        if (col) col.set(ob.cols[Math.floor(k / 3)] || [0.56, 0.66, 0.84], k * 3);
+      });
+      meshes.push({ positions: pos, normals: null, indices: null, color: null, colors: col });
+    }
+    for (const p of ob.parts) add(p.path ? p.path.replace(/^\//, "") : file, p.id, chain(p.m, m), depth + 1);
+  };
+  const root = load(rootName);
+  const u = root.unit, scale = [u, 0, 0, 0, u, 0, 0, 0, u, 0, 0, 0];
+  for (const it of root.xml.matchAll(/<item\b([^>]*)>/g)) {
+    const p = attr(it[1], "(?:\\w+:)?path");
+    add(p ? p.replace(/^\//, "") : rootName, attr(it[1], "objectid"), chain(matrix(attr(it[1], "transform")), scale), 0);
+  }
+  if (!meshes.length) throw new Error("In der 3MF-Datei sind keine Körper.");
+  return meshes;
+}
+
 async function parseCad(buf, kind) {
   const occt = await loadOcct();
   const data = new Uint8Array(buf);
@@ -101,6 +186,7 @@ onmessage = async (ev) => {
     let meshes;
     if (ext === "stl") meshes = parseStl(buffer);
     else if (ext === "obj") meshes = parseObj(buffer);
+    else if (ext === "3mf") meshes = await parse3mf(buffer);
     else if (ext === "stp" || ext === "step") meshes = await parseCad(buffer, "step");
     else if (ext === "igs" || ext === "iges") meshes = await parseCad(buffer, "iges");
     else throw new Error("Dieses 3D-Format wird nicht unterstützt.");

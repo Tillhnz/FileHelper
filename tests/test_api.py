@@ -210,3 +210,84 @@ def test_update_check_counts_commits(monkeypatch):
     assert st["behind"] == 2
     sec, lines = updatewatch.describe(st["changes"])
     assert sec and "Neue Funktion" in lines
+
+
+def _model_zip(member: str, size=(320, 240)) -> bytes:
+    from PIL import Image
+    png, out = io.BytesIO(), io.BytesIO()
+    Image.new("RGB", size, (200, 90, 40)).save(png, "PNG")
+    with zipfile.ZipFile(out, "w") as z:
+        z.writestr(member, png.getvalue())
+    return out.getvalue()
+
+
+def _library(c: Client) -> dict:
+    c.json("POST", "/api/library/scan")
+    for _ in range(100):
+        _st, data = c.json("GET", "/api/library")
+        if not data["scanning"]:
+            return data
+        time.sleep(0.05)
+    raise AssertionError("Suche hängt")
+
+
+def test_library_scan_and_previews(server):
+    from PIL import Image
+    d = server["root"] / "Dokumente" / "Online-Shop" / "Turm"
+    d.mkdir(parents=True)
+    (d / "Turm.sc").write_bytes(_model_zip("cache/thumbnail.png"))
+    (d / "Turm.3mf").write_bytes(_model_zip("Metadata/thumbnail.png"))
+    (d / "Turm.sc.bak").write_bytes(b"x")
+    (d / "Klotz.stl").write_bytes(b"solid x")
+    (d / "Kaputt.3mf").write_bytes(b"kein zip")
+    before = {p: p.stat().st_mtime_ns for p in d.iterdir()}
+    c = Client(server["url"]).login()
+    assert Client(server["url"]).json("GET", "/api/library")[0] == 401
+    models = {m["name"]: m for m in _library(c)["models"]}
+    assert set(models) == {"Turm", "Klotz", "Kaputt"} and {f["ext"] for f in models["Turm"]["files"]} == {"sc", "3mf"}
+    base = "/api/thumb?share=Dokumente&s=512&path=Online-Shop/Turm/"
+    for name in ("Turm.sc", "Turm.3mf"):
+        st, h, body = c.req("GET", base + name)
+        assert st == 200 and h["Content-Type"] == "image/webp" and Image.open(io.BytesIO(body)).size == (320, 240)
+    assert c.req("GET", base + "Kaputt.3mf")[0] == 415 and c.req("GET", base + "Klotz.stl")[0] == 415
+    snap = "/api/library/snapshot?share=Dokumente&path=Online-Shop/Turm/Klotz.stl"
+    png = io.BytesIO()
+    Image.new("RGB", (64, 48)).save(png, "PNG")
+    assert c.req("POST", snap, raw=b"<svg/>")[0] == 400
+    assert Client(server["url"]).login("gast").req("POST", snap, raw=png.getvalue())[0] == 403
+    assert c.req("POST", "/api/library/snapshot?share=Dokumente&path=Notiz.txt", raw=png.getvalue())[0] == 400
+    assert c.req("POST", snap, raw=png.getvalue())[0] == 200 and c.req("GET", base + "Klotz.stl")[0] == 200
+    assert before == {p: p.stat().st_mtime_ns for p in d.iterdir()}  # Suche und Vorschau ändern nichts
+
+
+def test_library_mac_sync(server):
+    c = Client(server["url"]).login()
+    assert c.json("POST", "/api/library/devices", {"name": "MacBook"})[0] == 409  # erst Zielordner
+    assert Client(server["url"]).login("gast").json("GET", "/api/library/settings")[0] == 403
+    assert c.json("PUT", "/api/library/settings", {"target": {"share": "Dokumente", "path": "../Fotos"}})[0] == 400
+    (server["root"] / "Dokumente" / "3D").mkdir()
+    assert c.json("PUT", "/api/library/settings", {"target": {"share": "Dokumente", "path": "3D"}})[0] == 200
+    assert c.json("POST", "/api/library/devices", {"name": "../x"})[0] == 400
+    st, r = c.json("POST", "/api/library/devices", {"name": "MacBook"})
+    assert st == 200 and "hash" not in r["device"]
+    auth = {"Authorization": f"Bearer {r['token']}"}
+    mac = Client(server["url"])
+    assert mac.req("POST", "/api/sync/plan", raw=b"")[0] == 401
+    assert mac.req("GET", "/api/list?share=Dokumente", headers=auth)[0] == 401  # Schlüssel darf nichts lesen
+    data, t = b"solid neu", int(time.time()) - 500
+    plan = f"{len(data)}\t{t}\tCAD/W\u0075\u0308rfel.stl\n5\t{t}\t../boese.stl\n5\t{t}\tCAD/notiz.txt\n".encode()
+    st, _h, body = mac.req("POST", "/api/sync/plan", raw=plan, headers=auth)
+    assert st == 200 and body == b"1\n"
+
+    def put(path, body=data, size=len(data)):
+        return mac.req("PUT", f"/api/sync/file?size={size}&mtime={t}&path={path}", raw=body, headers=auth)[0]
+    assert put("../boese.stl") == 400 and put("CAD/notiz.txt") == 400 and put("CAD/.x/a.stl") == 400
+    assert put("CAD/halb.stl", size=99) == 400
+    assert put("CAD/Wu%CC%88rfel.stl") == 200
+    folder = server["root"] / "Dokumente" / "3D" / "MacBook" / "CAD"
+    assert [p.name for p in folder.iterdir()] == ["W\u00fcrfel.stl"] and (folder / "W\u00fcrfel.stl").read_bytes() == data
+    assert mac.req("POST", "/api/sync/plan", raw=plan, headers=auth)[2] == b""
+    m = next(m for m in _library(c)["models"] if m["name"] == "W\u00fcrfel")
+    assert m["device"] == r["device"]["id"] and m["origin"] == "CAD"
+    assert c.json("DELETE", f"/api/library/devices/{r['device']['id']}")[0] == 200
+    assert mac.req("POST", "/api/sync/plan", raw=plan, headers=auth)[0] == 401

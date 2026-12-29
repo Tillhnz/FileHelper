@@ -45,4 +45,5 @@ jobs:
         run: |
           bash -n install.sh
           bash -n proxmox/create-lxc.sh
+          sudo apt-get install -y -qq zsh && zsh -n mac/filehelper-sync.sh
           grep -q '^[0-9]\+\.[0-9]\+\.[0-9]\+$' VERSION

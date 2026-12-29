@@ -110,7 +110,7 @@ ok "Python-Umgebung bereit"
 
 # ---------------------------------------------------------------------------
 # CAD-Leser für STEP/IGES (OpenCascade als WebAssembly, LGPL-2.1) – ca. 8 MB
-OCCT_VERSION="0.0.24"
+OCCT_VERSION="0.0.23"
 OCCT_DIR="$INSTALL_DIR/frontend/vendor/occt"
 if [[ "$(cat "$OCCT_DIR/VERSION" 2>/dev/null)" != "$OCCT_VERSION" ]]; then
   step "CAD-Leser für STEP-Dateien laden …"

@@ -26,7 +26,7 @@ _data: dict | None = None
 
 
 def _default() -> dict:
-    return {"secret": secrets.token_hex(32), "users": {}, "links": {}, "settings": {"labels": {}, "hidden": []}}
+    return {"secret": secrets.token_hex(32), "users": {}, "links": {}, "devices": {}, "settings": {"labels": {}, "hidden": []}}
 
 
 def load() -> dict:
@@ -245,6 +245,26 @@ def purge_expired_links() -> None:
 
 def public_link(l: dict) -> dict:
     return {k: l.get(k) for k in ("id", "token", "share", "path", "dir", "name", "user", "created", "expires", "downloads")} | {"protected": bool(l.get("pw"))}
+
+
+# ---------------------------------------------------------------------------
+# Geräte, die Modelle in die 3D-Bibliothek liefern (z. B. der Mac)
+# ---------------------------------------------------------------------------
+def devices() -> dict:
+    return load()["devices"]
+
+
+def save_device(d: dict) -> None:
+    with _lock:
+        devices()[d["id"]] = d
+        save()
+
+
+def delete_device(did: str) -> bool:
+    with _lock:
+        found = devices().pop(did, None) is not None
+        save()
+        return found
 
 
 # ---------------------------------------------------------------------------

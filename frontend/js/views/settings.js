@@ -6,6 +6,7 @@ import {
   callout, loader, withBusy,
 } from "../core.js";
 import { howToAdd } from "./home.js";
+import { drawLibrarySettings } from "./library-settings.js";
 
 export async function renderSettings({ el, refreshShares, logout, setTheme, currentTheme }) {
   el.append(pageHead("Einstellungen", null, [h("button", { class: "btn", onclick: logout }, icon("logout", "sm"), "Abmelden")]));
@@ -58,6 +59,10 @@ export async function renderSettings({ el, refreshShares, logout, setTheme, curr
         h("div", { class: "sheet-foot" }, h("button", { class: "btn", onclick: () => close() }, "Abbrechen"), save));
     });
   }
+
+  // 3D-Bibliothek
+  const libBox = h("div", null, loader());
+  el.append(h("h2", { class: "section" }, icon("box", "sm"), "3D-Bibliothek"), libBox);
 
   // Benutzer
   const usersBox = h("div", null, loader());
@@ -167,7 +172,7 @@ export async function renderSettings({ el, refreshShares, logout, setTheme, curr
       h("div", { class: "sheet-foot", style: { marginTop: "16px" } }, test, save)));
   }
 
-  await Promise.all([drawShares(), drawUsers(), drawSystem(), drawNotify()]);
+  await Promise.all([drawShares(), drawLibrarySettings(libBox), drawUsers(), drawSystem(), drawNotify()]);
 }
 
 function versionLine() {

@@ -20,7 +20,7 @@ from starlette.responses import FileResponse, JSONResponse, Response, StreamingR
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from . import fsops, store, thumbs, updatewatch
+from . import fsops, library, store, thumbs, updatewatch
 from .fsops import FsError
 
 # .mjs (PDF.js) muss als JavaScript ausgeliefert werden – ältere Python-Versionen kennen die Endung nicht
@@ -795,6 +795,127 @@ async def public_page(request: Request):
 
 
 # ---------------------------------------------------------------------------
+# 3D-Bibliothek
+# ---------------------------------------------------------------------------
+async def library_list(request: Request):
+    need_user(request)
+    return JSONResponse(await fs(library.overview))
+
+
+async def library_scan(request: Request):
+    need_user(request)
+    await fs(library.scan)
+    return JSONResponse({"ok": True})
+
+
+async def library_snapshot(request: Request):
+    """Der Browser zeichnet STL/STEP selbst und liefert das Bild ab, damit es nur einmal gerechnet wird."""
+    need_writer(request)
+    _root, path, parts = fsops.resolve(q(request, "share"), q(request, "path"))
+    if not parts or not library.is_model(parts[-1]):
+        return err(400, "Das ist kein 3D-Modell.")
+    buf = bytearray()
+    async for chunk in request.stream():
+        buf += chunk
+        if len(buf) > 4 * CHUNK:
+            return err(413, "Bild zu groß.")
+    try:
+        await fs(thumbs.save_snapshot, path, bytes(buf))
+    except FsError:
+        raise
+    except Exception:  # noqa: BLE001 – ungültige Bilddaten
+        return err(400, "Ungültiges Bild.")
+    return JSONResponse({"ok": True})
+
+
+async def library_settings(request: Request):
+    need_admin(request)
+    if request.method == "PUT":
+        return JSONResponse(await fs(library.save_settings, await body_json(request)))
+    return JSONResponse({**library.settings(), "devices": [library.public_device(d) for d in store.devices().values()]})
+
+
+async def device_add(request: Request):
+    u = need_admin(request)
+    data = await body_json(request)
+    if not library.settings()["target"]:
+        return err(409, "Bitte zuerst den Zielordner wählen.")
+    dev, token = library.add_device(str(data.get("name", "")), u.name)
+    return JSONResponse({"device": library.public_device(dev), "token": token})
+
+
+async def device_delete(request: Request):
+    need_admin(request)
+    if not store.delete_device(request.path_params["did"]):
+        return err(404, "Gerät nicht gefunden.")
+    return JSONResponse({"ok": True})
+
+
+def need_device(request: Request) -> dict:
+    kind, _, token = request.headers.get("authorization", "").partition(" ")
+    dev = library.device_by_token(token.strip()) if kind.lower() == "bearer" and token else None
+    if not dev:
+        raise FsError(401, "Unbekannter Geräteschlüssel.")
+    return dev
+
+
+async def sync_plan(request: Request):
+    dev = need_device(request)
+    buf = bytearray()
+    async for chunk in request.stream():
+        buf += chunk
+        if len(buf) > 16 * CHUNK:
+            return err(413, "Liste zu lang.")
+    need = await fs(library.sync_plan, dev, buf.decode("utf-8", "replace"), timeout=120)
+    if dev["id"] in store.devices():  # inzwischen getrennt → nicht wieder anlegen
+        store.save_device({**dev, "last_seen": int(time.time())})
+    return Response("".join(f"{i}\n" for i in need), media_type="text/plain")
+
+
+async def sync_file(request: Request):
+    dev = need_device(request)
+    share, rel = library.sync_path(dev, q(request, "path"))
+    _r, path, _ = fsops.resolve(share, rel, must_exist=False)
+    try:
+        size, mtime = int(q(request, "size")), int(q(request, "mtime"))
+    except ValueError:
+        return err(400, "Größe oder Datum fehlt.")
+    folder = os.path.dirname(path)
+    await fs(os.makedirs, folder, exist_ok=True)
+    part = _part_path(folder, secrets.token_hex(8))
+    fh = await fs(open, part, "wb")
+    written = 0
+    try:
+        try:
+            async for chunk in request.stream():
+                written += len(chunk)
+                if written > size:
+                    break
+                await fs(fh.write, chunk, timeout=120)
+        finally:
+            await fs(fh.close, timeout=120)
+        if written != size:
+            return err(400, "Die Übertragung war unvollständig.")
+        await fs(os.utime, part, (time.time(), mtime))
+        await fs(os.replace, part, path)
+    finally:
+        if os.path.exists(part):
+            await fs(os.unlink, part)
+    return JSONResponse({"ok": True})
+
+
+async def sync_done(request: Request):
+    need_device(request)
+    library.scan([library.settings()["target"]["share"]] if library.settings()["target"] else [])
+    return JSONResponse({"ok": True})
+
+
+async def sync_script(request: Request):
+    """Das Mac-Programm zum Einrichten – enthält keine Zugangsdaten."""
+    return FileResponse(BASE / "mac" / "filehelper-sync.sh", media_type="text/plain; charset=utf-8", headers={"Cache-Control": "no-cache"})
+
+
+# ---------------------------------------------------------------------------
 # System: Version, Update, Zwischenspeicher
 # ---------------------------------------------------------------------------
 def _vkey(v: str) -> tuple:
@@ -989,6 +1110,16 @@ routes = [
     Route("/api/links", links_list),
     Route("/api/links", links_create, methods=["POST"]),
     Route("/api/links/{lid}", links_delete, methods=["DELETE"]),
+    Route("/api/library", library_list),
+    Route("/api/library/scan", library_scan, methods=["POST"]),
+    Route("/api/library/snapshot", library_snapshot, methods=["POST"]),
+    Route("/api/library/settings", library_settings, methods=["GET", "PUT"]),
+    Route("/api/library/devices", device_add, methods=["POST"]),
+    Route("/api/library/devices/{did}", device_delete, methods=["DELETE"]),
+    Route("/api/sync/plan", sync_plan, methods=["POST"]),
+    Route("/api/sync/file", sync_file, methods=["PUT"]),
+    Route("/api/sync/done", sync_done, methods=["POST"]),
+    Route("/api/sync/client.sh", sync_script),
     Route("/api/system", system),
     Route("/api/system/update", system_update, methods=["POST"]),
     Route("/api/system/notify", notify_settings, methods=["PUT"]),

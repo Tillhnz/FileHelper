@@ -1,11 +1,11 @@
 // ===========================================================================
-// 3D-Ansicht für STL, STEP/STP, IGES und OBJ – eigener kleiner WebGL-Betrachter
+// 3D-Ansicht für STL, 3MF, STEP/STP, IGES und OBJ – eigener kleiner WebGL-Betrachter
 //   Maus: ziehen = drehen, rechte Taste/Shift = verschieben, Rad = zoomen, Doppelklick = zurücksetzen
 //   Touch: ein Finger = drehen, zwei Finger = zoomen & verschieben
 // ===========================================================================
 import { h, icon, clear, bytes } from "./core.js";
 
-export const MODEL_EXTS = new Set(["stl", "stp", "step", "igs", "iges", "obj"]);
+export const MODEL_EXTS = new Set(["stl", "3mf", "stp", "step", "igs", "iges", "obj"]);
 const DEFAULT_COLOR = [0.56, 0.66, 0.84];
 
 // ---------- kleine Matrix-Helfer (Spalten-Major wie in WebGL) ----------
@@ -103,7 +103,7 @@ function niceStep(size) {
 }
 
 /** Lädt ein Modell von `url` und zeigt es in `container`. Gibt { destroy } zurück. */
-export function openModel(container, { url, ext, size, dark = true }) {
+export function openModel(container, { url, ext, size, dark = true, onSnapshot = null, onFail = null }) {
   let destroyed = false;
   const status = h("div", { class: "m3d-status" }, icon("spinner", "spin lg"), h("div", { class: "m3d-msg" }, "Modell wird geladen …"));
   const canvas = h("canvas", { class: "m3d-canvas" });
@@ -112,7 +112,7 @@ export function openModel(container, { url, ext, size, dark = true }) {
   const root = h("div", { class: `m3d ${dark ? "dark" : ""}` }, canvas, status, info, tools);
   clear(container).append(root);
   const setMsg = (t) => { const m = status.querySelector(".m3d-msg"); if (m) m.textContent = t; };
-  const fail = (t) => { clear(status).append(icon("alert", "lg"), h("div", { class: "m3d-msg" }, t)); status.classList.add("error"); };
+  const fail = (t) => { onFail?.(new Error(t)); clear(status).append(icon("alert", "lg"), h("div", { class: "m3d-msg" }, t)); status.classList.add("error"); };
 
   let worker = null, gl = null, cleanupFns = [];
   const ctrl = new AbortController();
@@ -334,6 +334,13 @@ export function openModel(container, { url, ext, size, dark = true }) {
       gridBtn, orthoBtn);
     canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); fail("Die 3D-Anzeige wurde vom Browser beendet (zu wenig Grafikspeicher?)."); });
     cam.dist = fitDist();
+    if (onSnapshot) { // im selben Zug zeichnen und auslesen (danach verwirft WebGL das Bild)
+      showGrid = false;
+      cam.dist *= 0.82;
+      render();
+      canvas.toBlob((b) => (b ? onSnapshot(b) : onFail?.(new Error("Kein Bild"))), "image/png");
+      return;
+    }
     draw();
   }
 
@@ -347,4 +354,15 @@ export function openModel(container, { url, ext, size, dark = true }) {
       root.remove();
     },
   };
+}
+
+/** Zeichnet ein Modell einmal unsichtbar und liefert das Bild als Blob (für Vorschaubilder). */
+export function snapshotModel({ url, ext, size, timeout = 90000 }) {
+  const box = h("div", { style: { position: "fixed", left: "-9999px", top: "0", width: "512px", height: "384px" } });
+  document.body.append(box);
+  let view = null, timer = null;
+  return new Promise((resolve, reject) => {
+    timer = setTimeout(() => reject(new Error("Dauert zu lange")), timeout);
+    view = openModel(box, { url, ext, size, dark: false, onSnapshot: resolve, onFail: reject });
+  }).finally(() => { clearTimeout(timer); view?.destroy(); box.remove(); });
 }
