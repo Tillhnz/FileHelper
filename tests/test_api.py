@@ -198,6 +198,18 @@ def test_security_headers(server):
     assert st == 200 and "'wasm-unsafe-eval'" in h["Content-Security-Policy"]
 
 
+def test_static_files_never_mix_versions(server):
+    """Nach einem Update darf der Browser keine alten Module mit neuen mischen (sonst weiße Seite)."""
+    c = Client(server["url"])
+    version = (ROOT_DIR / "VERSION").read_text().strip()
+    html = c.req("GET", "/")[2].decode()
+    assert f'src="/static/v{version}/app.js"' in html and "?v=" not in html
+    for path in (f"/static/v{version}/app.js", f"/static/v{version}/js/model3d.js", "/static/js/core.js"):
+        st, h, _ = c.req("GET", path)
+        assert st == 200 and h["Cache-Control"] == "no-cache" and "javascript" in h["Content-Type"]
+        assert c.req("GET", path, headers={"If-None-Match": h["ETag"]})[0] == 304
+
+
 def test_update_check_counts_commits(monkeypatch):
     sys.path.insert(0, str(ROOT_DIR))
     from backend import updatewatch

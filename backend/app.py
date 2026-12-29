@@ -1114,6 +1114,15 @@ async def model_worker(request: Request):
                         headers={"Content-Security-Policy": WORKER_CSP, "Cache-Control": "no-cache"})
 
 
+class Static(StaticFiles):
+    """Browser dürfen Dateien behalten, müssen aber jedes Mal nachfragen, ob sie noch aktuell sind (ETag)."""
+
+    def file_response(self, *args, **kw):
+        resp = super().file_response(*args, **kw)
+        resp.headers["Cache-Control"] = "no-cache"
+        return resp
+
+
 class Guard:
     """Sicherheits-Header und CSRF-Schutz: Änderungen nur mit eigenem Header (den fremde Seiten nicht setzen können)."""
 
@@ -1223,7 +1232,10 @@ routes = [
     Route("/s/{token}/zip", public_zip),
     Route("/", index),
     Route("/static/js/model-worker.js", model_worker),
-    Mount("/static", StaticFiles(directory=FRONTEND), name="static"),
+    # Version im Pfad: Die Module laden sich gegenseitig über relative Adressen. So kommen nach einem Update
+    # alle neu – alte Teile aus dem Browser-Speicher zusammen mit neuen ergäben eine weiße Seite.
+    Mount(f"/static/v{VERSION}", Static(directory=FRONTEND)),
+    Mount("/static", Static(directory=FRONTEND), name="static"),
 ]
 
 app = Starlette(routes=routes, lifespan=lifespan, exception_handlers={FsError: fs_error}, middleware=[Middleware(Guard)])
