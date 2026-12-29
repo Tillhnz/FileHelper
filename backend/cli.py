@@ -1,11 +1,11 @@
-"""Kommandozeile im Container:  filehelper passwd <name> | users | info"""
+"""Kommandozeile im Container:  filehelper passwd <name> | 2fa-off <name> | users"""
 from __future__ import annotations
 
 import getpass
 import secrets
 import sys
 
-from . import store
+from . import store, twofa
 
 
 def main(argv: list[str]) -> int:
@@ -33,9 +33,16 @@ def main(argv: list[str]) -> int:
         else:
             print(f"Passwort für {name} gesetzt.")
         return 0
+    if cmd == "2fa-off":
+        name = argv[1] if len(argv) > 1 else "admin"
+        if store.get_user(name) is None:
+            print(f"Den Benutzer {name} gibt es nicht.")
+            return 1
+        print(f"Zwei-Faktor-Anmeldung für {name} ausgeschaltet." if twofa.disable(name) else f"Für {name} war sie nicht eingeschaltet.")
+        return 0
     if cmd == "users":
         for n, u in sorted(store.users().items()):
-            print(f"{n:20} {'Administrator' if u.get('admin') else 'Nur lesen' if u.get('readonly') else 'Benutzer'}")
+            print(f"{n:20} {'Administrator' if u.get('admin') else 'Nur lesen' if u.get('readonly') else 'Benutzer'}{'  · 2FA' if twofa.active(u) else ''}")
         return 0
     if cmd == "has-users":
         return 0 if store.users() else 1

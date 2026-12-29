@@ -7,6 +7,7 @@ import {
 } from "../core.js";
 import { howToAdd } from "./home.js";
 import { drawLibrarySettings } from "./library-settings.js";
+import { drawTwofa } from "./twofa.js";
 
 export async function renderSettings({ el, refreshShares, logout, setTheme, currentTheme }) {
   el.append(pageHead("Einstellungen", null, [h("button", { class: "btn", onclick: logout }, icon("logout", "sm"), "Abmelden")]));
@@ -19,6 +20,11 @@ export async function renderSettings({ el, refreshShares, logout, setTheme, curr
       h("div", { style: { flex: 1, minWidth: 0 } }, h("div", { style: { fontWeight: 700, fontSize: "17px" } }, state.user.name),
         h("div", { class: "muted small" }, state.user.admin ? "Administrator" : state.user.readonly ? "Darf nur ansehen und herunterladen" : "Benutzer")),
       pwBtn)));
+
+  // Zwei-Faktor-Anmeldung
+  const twofaBox = h("div");
+  el.append(h("h2", { class: "section" }, icon("shield", "sm"), "Zwei-Faktor-Anmeldung"), twofaBox);
+  drawTwofa(twofaBox);
 
   // Darstellung
   el.append(h("h2", { class: "section" }, icon("palette", "sm"), "Darstellung"),
@@ -75,6 +81,7 @@ export async function renderSettings({ el, refreshShares, logout, setTheme, curr
       h("div", { class: "avatar" }, u.name[0].toUpperCase()),
       h("div", { class: "grow" }, h("div", { class: "title" }, u.name, u.name === state.user.name ? h("span", { class: "muted", style: { fontWeight: 500 } }, " (du)") : null),
         h("div", { class: "meta" }, `${u.admin ? "Administrator" : u.readonly ? "Nur ansehen" : "Benutzer"} · ${u.last_login ? `zuletzt ${relTime(u.last_login)}` : "noch nie angemeldet"}`)),
+      u.twofa ? h("span", { class: "badge ok" }, icon("shield", "sm"), "2FA") : null,
       h("button", { class: "btn sm ghost", onclick: () => editUser(u) }, icon("edit", "sm"), h("span", { class: "hide-sm" }, "Bearbeiten")))))));
   }
   function editUser(u) {
@@ -93,12 +100,16 @@ export async function renderSettings({ el, refreshShares, logout, setTheme, curr
         if (!(await confirmDialog({ title: `${u.name} löschen?`, text: "Das Konto kann sich danach nicht mehr anmelden. Dateien bleiben erhalten.", confirmText: "Löschen", danger: true }))) return;
         try { await api(`/users/${encodeURIComponent(u.name)}`, { method: "DELETE" }); close(); toast("Benutzer gelöscht"); drawUsers(); } catch (e) { errorToast(e); }
       } }, icon("trash", "sm"), "Löschen") : null;
+      const off = u?.twofa && u.name !== state.user.name ? h("button", { class: "btn", onclick: async () => {
+        if (!(await confirmDialog({ title: `2FA für ${u.name} ausschalten?`, text: "Danach reicht für die Anmeldung wieder das Passwort. Sinnvoll, wenn Handy und Wiederherstellungscodes weg sind.", confirmText: "Ausschalten", danger: true }))) return;
+        try { await api(`/users/${encodeURIComponent(u.name)}/2fa`, { method: "DELETE" }); close(); toast("2FA ausgeschaltet", u.name); drawUsers(); } catch (e) { errorToast(e); }
+      } }, icon("shield", "sm"), "2FA ausschalten") : null;
       sheet.append(h("h2", null, u ? `${u.name} bearbeiten` : "Benutzer anlegen"),
         h("div", { class: "stack", style: { gap: "16px", marginTop: "14px" } },
           !u ? field("Benutzername", input({ autocapitalize: "off", autocomplete: "off", oninput: (e) => { d.name = e.target.value; } })) : null,
           field(u ? "Neues Passwort" : "Passwort", input({ type: "password", autocomplete: "new-password", placeholder: u ? "Leer lassen = unverändert" : "Mindestens 8 Zeichen", oninput: (e) => { d.password = e.target.value; } })),
           field("Rolle", segmented([{ value: "user", label: "Benutzer" }, { value: "readonly", label: "Nur ansehen" }, { value: "admin", label: "Admin" }], d.role, (v) => { d.role = v; }),
-            "Benutzer dürfen hochladen, umbenennen und löschen. „Nur ansehen“ erlaubt nur Anschauen und Herunterladen. Admins verwalten zusätzlich Benutzer und Freigaben.")),
+            "Benutzer dürfen hochladen, umbenennen und löschen. „Nur ansehen“ erlaubt nur Anschauen und Herunterladen. Admins verwalten zusätzlich Benutzer und Freigaben."), off),
         h("div", { class: "sheet-foot" }, del, h("span", { class: "spacer" }), h("button", { class: "btn", onclick: () => close() }, "Abbrechen"), save));
     });
   }

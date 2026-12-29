@@ -18,6 +18,7 @@ Deine Dateien von der NAS – mit einer schicken Oberfläche im Browser und auf 
 - **Links teilen** – für Dateien und Ordner, ohne Konto nutzbar, wahlweise mit Ablaufdatum und Passwort; Übersicht mit Download-Zähler
 - **Favoriten** für Ordner und Dateien, die du oft brauchst
 - **Benutzer** mit Rollen: Administrator, Benutzer, Nur ansehen
+- **Zwei-Faktor-Anmeldung** – je Konto zuschaltbar, mit jeder Authenticator-App
 - **Fürs Handy gemacht** – untere Navigationsleiste, große Tippflächen, langes Drücken zum Auswählen, Menüs von unten, Zurück-Taste schließt die Vorschau; als App auf den Home-Bildschirm legen
 - Hell und dunkel, alles auf Deutsch
 
@@ -110,6 +111,7 @@ FileHelper selbst spricht nur HTTP im Heimnetz. Für eine Adresse wie `dateien.a
 |---|---|
 | `filehelper update` | neueste Version installieren |
 | `filehelper passwd <name>` | Passwort setzen (legt den Benutzer an, falls neu) |
+| `filehelper 2fa-off <name>` | Zwei-Faktor-Anmeldung ausschalten (Handy und Wiederherstellungscodes weg) |
 | `filehelper users` | Benutzer anzeigen |
 | `filehelper logs` | Protokoll ansehen |
 | `filehelper uninstall` | entfernen (Dateien bleiben unberührt) |
@@ -119,6 +121,7 @@ Einstellungen stehen in `/etc/filehelper.env` (danach `filehelper restart`).
 ## Sicherheit
 
 - Anmeldung mit eigenem Konto (Passwörter mit scrypt gespeichert), Sperre nach 10 Fehlversuchen für 15 Minuten
+- Zwei-Faktor-Anmeldung (TOTP) unter *Einstellungen → Zwei-Faktor-Anmeldung*: Der Code wird nur beim Anmelden gefragt, jeder Code gilt einmal, nach 10 falschen Codes ist das Konto 15 Minuten gesperrt. Zehn Wiederherstellungscodes helfen, wenn das Handy weg ist; Administratoren können 2FA für andere ausschalten, sonst hilft `filehelper 2fa-off <name>` im Container. Geteilte Links und verbundene Macs brauchen keinen Code
 - Sitzungs-Cookie `HttpOnly`/`SameSite=Strict`, Schutz gegen fremde Seiten (CSRF), strenge Content-Security-Policy
 - Kein Zugriff außerhalb der Freigaben – auch nicht über Verknüpfungen (Symlinks)
 - HTML-, SVG- und Skriptdateien werden nie als Webseite ausgeführt, sondern als Text angezeigt

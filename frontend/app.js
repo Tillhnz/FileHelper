@@ -7,6 +7,7 @@ import { renderBrowser } from "./js/views/browser.js";
 import { renderLinks } from "./js/views/links.js";
 import { renderLibrary } from "./js/views/library.js";
 import { renderSettings } from "./js/views/settings.js";
+import { codeInput } from "./js/views/twofa.js";
 import { startUpload } from "./js/upload.js";
 
 const app = document.getElementById("app");
@@ -41,24 +42,59 @@ function renderLogin(message) {
     clear(errBox);
     btn.disabled = true;
     try {
-      await api("/login", { method: "POST", body: { username: user.value.trim(), password: pass.value, remember: remember.checked } });
-      try { localStorage.setItem("fh-last-user", user.value.trim()); } catch { /* */ }
+      const body = { username: user.value.trim(), password: pass.value, remember: remember.checked };
+      await api("/login", { method: "POST", body });
+      try { localStorage.setItem("fh-last-user", body.username); } catch { /* */ }
       await boot();
     } catch (err) {
+      if (err.data?.twofa) return renderCodeStep({ username: user.value.trim(), password: pass.value, remember: remember.checked });
       errBox.append(h("div", { class: "callout bad" }, icon("xCircle"), h("div", null, h("p", null, err.message))));
       pass.select();
     } finally { btn.disabled = false; }
   });
+  loginPage(h("h2", null, "Anmelden"), h("p", null, message || "Mit deinem FileHelper-Konto."), form,
+    h("p", { class: "muted small", style: { marginTop: "22px" } }, "Passwort vergessen? Im Container ", h("span", { class: "mono" }, "filehelper passwd admin"), " ausführen."));
+  setTimeout(() => (user.value ? pass : user).focus(), 50);
+}
+
+// Zweiter Schritt: Code aus der Authenticator-App oder ein Wiederherstellungscode
+function renderCodeStep(login, recovery = false) {
+  clear(app);
+  const errBox = h("div");
+  const btn = h("button", { class: "btn primary lg block", type: "submit" }, "Anmelden");
+  const form = h("form", { class: "stack", style: { gap: "16px" } });
+  const code = recovery ? input({ autocomplete: "off", autocapitalize: "off", spellcheck: "false", placeholder: "xxxxx-xxxxx", class: "input mono" })
+    : codeInput(() => form.requestSubmit());
+  form.append(field(recovery ? "Wiederherstellungscode" : "Code aus der App", code), errBox, btn,
+    h("button", { class: "btn ghost block", type: "button", onclick: () => renderCodeStep(login, !recovery) }, recovery ? "Code aus der App eingeben" : "Handy nicht da? Wiederherstellungscode"),
+    h("button", { class: "btn ghost block", type: "button", onclick: () => renderLogin() }, "Zurück"));
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (btn.disabled || !code.value.trim()) return;
+    clear(errBox);
+    btn.disabled = true;
+    try {
+      await api("/login", { method: "POST", body: { ...login, code: code.value.trim() } });
+      try { localStorage.setItem("fh-last-user", login.username); } catch { /* */ }
+      await boot();
+      if (recovery) toast("Mit Wiederherstellungscode angemeldet", "Dieser Code ist jetzt verbraucht. Neues Handy? In den Einstellungen 2FA aus- und wieder einschalten.", "info", { timeout: 12000 });
+    } catch (err) {
+      errBox.append(h("div", { class: "callout bad" }, icon("xCircle"), h("div", null, h("p", null, err.message))));
+      code.select();
+    } finally { btn.disabled = false; }
+  });
+  loginPage(h("h2", null, "Bestätigen"), h("p", null, recovery ? "Gib einen deiner gespeicherten Codes ein. Jeder gilt nur einmal." : "Öffne deine Authenticator-App und gib den sechsstelligen Code ein."), form);
+  setTimeout(() => code.focus(), 50);
+}
+
+function loginPage(...content) {
   app.append(h("div", { class: "login-wrap" },
     h("div", { class: "login-art" },
       h("div", { class: "brand" }, h("div", { class: "brand-mark" }, icon("folder")), h("div", null, "FileHelper", h("small", null, "Deine Dateien von der NAS"))),
       h("h1", null, "Alle deine Dateien. Überall im Heimnetz."),
       h("p", null, "Fotos, Videos und Dokumente ansehen, herunterladen, hochladen und teilen – am Rechner und auf dem Handy."),
       h("div", { class: "login-features" }, ["Vorschau für Fotos & Videos", "Hochladen per Ziehen", "Links zum Teilen", "Hell & dunkel"].map(t => h("span", null, t)))),
-    h("div", { class: "login-panel" }, h("div", { class: "login-box" },
-      h("h2", null, "Anmelden"), h("p", null, message || "Mit deinem FileHelper-Konto."), form,
-      h("p", { class: "muted small", style: { marginTop: "22px" } }, "Passwort vergessen? Im Container ", h("span", { class: "mono" }, "filehelper passwd admin"), " ausführen.")))));
-  setTimeout(() => (user.value ? pass : user).focus(), 50);
+    h("div", { class: "login-panel" }, h("div", { class: "login-box" }, content))));
 }
 
 window.addEventListener("fh:logout", () => { state.user = null; renderLogin("Deine Anmeldung ist abgelaufen. Bitte neu anmelden."); });
@@ -212,6 +248,7 @@ async function boot() {
     state.user = me.user;
     state.favorites = me.favorites || [];
     state.version = me.version;
+    state.recoveryLeft = me.recovery_left;
   } catch (e) {
     if (e.status === 401) return renderLogin();
     clear(app).append(h("div", { class: "main" }, h("div", { class: "callout bad" }, icon("xCircle"), h("div", null, h("strong", null, "FileHelper ist nicht erreichbar"), h("p", null, e.message)))));

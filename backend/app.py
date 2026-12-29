@@ -20,7 +20,7 @@ from starlette.responses import FileResponse, JSONResponse, Response, StreamingR
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from . import fsops, library, store, thumbs, updatewatch
+from . import fsops, library, store, thumbs, twofa, updatewatch
 from .fsops import FsError
 
 # .mjs (PDF.js) muss als JavaScript ausgeliefert werden – ältere Python-Versionen kennen die Endung nicht
@@ -148,6 +148,17 @@ def _set_session(resp: Response, request: Request, name: str, remember: bool) ->
                     samesite="strict", secure=request.url.scheme == "https", path="/")
 
 
+def _check_code(name: str, code: str) -> bool:
+    key = f"2fa|{name}"
+    if _too_many(key):
+        raise FsError(429, "Zu viele falsche Codes. Bitte in 15 Minuten noch einmal probieren.")
+    if not twofa.verify(name, code):
+        _fail(key)
+        return False
+    _fails.pop(key, None)
+    return True
+
+
 async def login(request: Request):
     data = await body_json(request)
     name, pw = str(data.get("username", "")).strip(), str(data.get("password", ""))
@@ -160,6 +171,14 @@ async def login(request: Request):
         _fail(key)
         await asyncio.sleep(0.6)
         return err(401, "Benutzername oder Passwort stimmt nicht.")
+    if twofa.active(u):
+        code = str(data.get("code", ""))
+        if not code:
+            return JSONResponse({"error": "Bitte den Code aus der Authenticator-App eingeben.", "twofa": True}, status_code=401)
+        # Eigene Sperre je Konto (nicht je Adresse): So weit kommt nur, wer das Passwort schon kennt
+        if not _check_code(name, code):
+            await asyncio.sleep(0.6)
+            return JSONResponse({"error": "Der Code stimmt nicht oder wurde schon benutzt.", "twofa": True}, status_code=401)
     _fails.pop(key, None)
     store.touch_login(name)
     resp = JSONResponse({"user": store.public_user(name, u)})
@@ -175,7 +194,8 @@ async def logout(request: Request):
 
 async def me(request: Request):
     u = need_user(request)
-    return JSONResponse({"user": store.public_user(u.name, u.data), "favorites": u.data.get("favorites", []), "version": VERSION})
+    return JSONResponse({"user": store.public_user(u.name, u.data), "favorites": u.data.get("favorites", []), "version": VERSION,
+                         "recovery_left": len(u.data["totp"]["recovery"]) if twofa.active(u.data) else None})
 
 
 async def change_password(request: Request):
@@ -190,6 +210,58 @@ async def change_password(request: Request):
     resp = JSONResponse({"ok": True})
     _set_session(resp, request, u.name, True)
     return resp
+
+
+async def _confirm_password(u: User, data: dict) -> None:
+    """Vor Änderungen an 2FA: Eine offen gelassene Sitzung allein reicht nicht."""
+    key = f"2fa-pw|{u.name}"
+    if _too_many(key):
+        raise FsError(429, "Zu viele Fehlversuche. Bitte in 15 Minuten noch einmal probieren.")
+    if not await asyncio.to_thread(store.check_password, str(data.get("password", "")), u.data.get("hash", "")):
+        _fail(key)
+        raise FsError(400, "Das Passwort stimmt nicht.")
+    _fails.pop(key, None)
+
+
+async def _confirm_twofa(u: User, data: dict) -> None:
+    await _confirm_password(u, data)
+    if not twofa.active(u.data):
+        raise FsError(409, "Die Zwei-Faktor-Anmeldung ist nicht eingeschaltet.")
+    if not _check_code(u.name, str(data.get("code", ""))):
+        raise FsError(400, "Der Code stimmt nicht oder wurde schon benutzt.")
+
+
+async def twofa_setup(request: Request):
+    u = need_user(request)
+    if twofa.active(u.data):
+        return err(409, "Die Zwei-Faktor-Anmeldung ist schon eingeschaltet.")
+    await _confirm_password(u, await body_json(request))
+    return JSONResponse(twofa.begin(u.name))
+
+
+async def twofa_enable(request: Request):
+    u = need_user(request)
+    if twofa.active(u.data):
+        return err(409, "Die Zwei-Faktor-Anmeldung ist schon eingeschaltet.")
+    codes = twofa.enable(u.name, str((await body_json(request)).get("code", "")))
+    if codes is None:
+        return err(400, "Der Code stimmt nicht. Geht die Uhr auf dem Handy und auf dem Server richtig?")
+    resp = JSONResponse({"recovery": codes})
+    _set_session(resp, request, u.name, True)
+    return resp
+
+
+async def twofa_disable(request: Request):
+    u = need_user(request)
+    await _confirm_twofa(u, await body_json(request))
+    twofa.disable(u.name)
+    return JSONResponse({"ok": True})
+
+
+async def twofa_recovery(request: Request):
+    u = need_user(request)
+    await _confirm_twofa(u, await body_json(request))
+    return JSONResponse({"recovery": twofa.renew_recovery(u.name)})
 
 
 async def favorites(request: Request):
@@ -242,6 +314,18 @@ async def users_delete(request: Request):
     if name == admin.name:
         return err(400, "Du kannst dich nicht selbst löschen.")
     store.delete_user(name)
+    return JSONResponse({"ok": True})
+
+
+async def users_twofa_reset(request: Request):
+    """Handy und Wiederherstellungscodes weg: Ein Administrator schaltet 2FA für jemand anderen aus."""
+    admin = need_admin(request)
+    name = request.path_params["name"]
+    if name == admin.name:
+        return err(400, "Dein eigenes Konto änderst du oben unter „Zwei-Faktor-Anmeldung“.")
+    if not store.get_user(name):
+        return err(404, "Benutzer nicht gefunden.")
+    twofa.disable(name)
     return JSONResponse({"ok": True})
 
 
@@ -1085,11 +1169,16 @@ routes = [
     Route("/api/logout", logout, methods=["POST"]),
     Route("/api/me", me),
     Route("/api/me/password", change_password, methods=["POST"]),
+    Route("/api/me/2fa/setup", twofa_setup, methods=["POST"]),
+    Route("/api/me/2fa/enable", twofa_enable, methods=["POST"]),
+    Route("/api/me/2fa/disable", twofa_disable, methods=["POST"]),
+    Route("/api/me/2fa/recovery", twofa_recovery, methods=["POST"]),
     Route("/api/me/favorites", favorites, methods=["PUT"]),
     Route("/api/users", users_list),
     Route("/api/users", users_save, methods=["POST"]),
     Route("/api/users/{name}", users_save, methods=["PUT"]),
     Route("/api/users/{name}", users_delete, methods=["DELETE"]),
+    Route("/api/users/{name}/2fa", users_twofa_reset, methods=["DELETE"]),
     Route("/api/shares", shares),
     Route("/api/shares/{name}", share_settings, methods=["PUT"]),
     Route("/api/list", list_dir),

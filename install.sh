@@ -219,6 +219,7 @@ cd ${INSTALL_DIR}
 export FH_STATE_DIR=${STATE_DIR}
 case "\${1:-}" in
   passwd)    shift; ${INSTALL_DIR}/.venv/bin/python -m backend.cli passwd "\$@"; systemctl restart ${SERVICE} ;;
+  2fa-off)   shift; ${INSTALL_DIR}/.venv/bin/python -m backend.cli 2fa-off "\$@"; systemctl restart ${SERVICE} ;;
   users)     ${INSTALL_DIR}/.venv/bin/python -m backend.cli users ;;
   update)    bash ${INSTALL_DIR}/install.sh --update ;;
   uninstall) bash ${INSTALL_DIR}/install.sh --uninstall ;;
@@ -227,6 +228,7 @@ case "\${1:-}" in
   status)    systemctl status ${SERVICE} --no-pager ;;
   *) echo "FileHelper \$(cat ${INSTALL_DIR}/VERSION)"
      echo "  filehelper passwd <name>   Passwort setzen (legt den Benutzer an, falls neu)"
+     echo "  filehelper 2fa-off <name>  Zwei-Faktor-Anmeldung ausschalten (Handy verloren)"
      echo "  filehelper users           Benutzer anzeigen"
      echo "  filehelper update          Neueste Version installieren"
      echo "  filehelper logs            Protokoll ansehen"

@@ -833,3 +833,9 @@ body.has-uploads #toasts { bottom: calc(20px + var(--up-h, 120px)); }
 .bottom-nav { grid-template-columns: repeat(6, 1fr) !important; }
 @media (hover: none) { .lib-card .t-more { opacity: 1; } }
 @media (max-width: 860px) { .lib-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; } .lib-foot .small { display: none; } .lib-body { padding: 9px 10px 10px; } }
+
+/* ---------- Zwei-Faktor-Anmeldung ---------- */
+.code-input { font-family: var(--mono); font-size: 24px; letter-spacing: .3em; text-align: center; }
+.qr { display: block; width: 220px; max-width: 100%; margin: 0 auto 10px; background: #fff; border-radius: 12px; }
+.qr path { fill: #000; }
+.recovery-codes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 20px; margin: 18px auto 0; max-width: 300px; font-size: 16px; text-align: center; }

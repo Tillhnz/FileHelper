@@ -102,7 +102,8 @@ def get_user(name: str) -> dict | None:
 
 def public_user(name: str, u: dict) -> dict:
     return {"name": name, "admin": bool(u.get("admin")), "readonly": bool(u.get("readonly")),
-            "created": u.get("created"), "last_login": u.get("last_login")}
+            "created": u.get("created"), "last_login": u.get("last_login"),
+            "twofa": bool(u.get("totp"))}
 
 
 def set_user(name: str, *, password: str | None = None, admin: bool | None = None, readonly: bool | None = None) -> dict:
